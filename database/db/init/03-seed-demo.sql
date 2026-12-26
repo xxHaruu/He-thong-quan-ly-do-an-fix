@@ -10,8 +10,9 @@
 --  Đề tài lấy theo trang "Định hướng đề tài" của 7 giảng viên (tóm tắt lại cho demo).
 --
 --  Đợt hiện tại (HK 2026.1): mốc đề xuất 23/11–05/12/2026 (đã đóng),
---  mốc đăng ký 06/12–20/12/2026 (đang mở). Sprint 2 không cho hai mốc chồng nhau;
---  muốn demo giảng viên tạo đề tài mới, giáo vụ dời mốc ở trang "Học kỳ & đợt đồ án".
+--  mốc đăng ký tính động theo NOW() (từ 06/12/2026 tới tối đa 02/01/2027, luôn mở khi nạp DB).
+--  Sprint 2 không cho hai mốc chồng nhau; muốn demo giảng viên tạo đề tài mới hoặc mở lại đăng ký
+--  sau hạn, giáo vụ dời mốc ở trang "Học kỳ & đợt đồ án".
 -- =====================================================================
 SET NAMES utf8mb4;
 
@@ -114,11 +115,15 @@ INSERT INTO thesis_periods (id, semester_id, name, description) VALUES
   (1, 1, 'Đợt đồ án tốt nghiệp HK 2025.2', 'Đợt đã kết thúc - dùng để xem đề tài/đồ án cũ'),
   (2, 2, 'Đợt đồ án tốt nghiệp HK 2026.1', 'Đợt hiện tại');
 
+-- Tính động hạn mốc đăng ký theo NOW() (tối đa 02/01/2027) để SV mẫu quan.lm234906 luôn đăng ký được
+-- ngay khi dựng DB mà vẫn giữ thứ tự không chồng lấn và bảo toàn mốc bảo vệ 05/01–09/01/2027.
+SET @reg_end = LEAST(GREATEST(DATE('2026-12-20'), DATE(NOW()) + INTERVAL 7 DAY), DATE('2027-01-02'));
+SET @rep_start = GREATEST(DATE('2026-12-28'), @reg_end + INTERVAL 1 DAY);
 INSERT INTO period_milestones (period_id, type, name, start_at, end_at) VALUES
-  (2, 'TOPIC_PROPOSAL',     'GV đề xuất đề tài',        '2026-11-23 00:00:00', '2026-12-05 23:59:59'),
-  (2, 'TOPIC_REGISTRATION', 'Sinh viên đăng ký đề tài', '2026-12-06 00:00:00', '2026-12-20 23:59:59'),
-  (2, 'REPORT_SUBMISSION',  'Nộp báo cáo cuối kỳ',      '2026-12-28 00:00:00', '2027-01-03 23:59:59'),
-  (2, 'DEFENSE',            'Bảo vệ trước hội đồng',    '2027-01-05 00:00:00', '2027-01-09 23:59:59');
+  (2, 'TOPIC_PROPOSAL',     'GV đề xuất đề tài',        '2026-11-23 00:00:00',             '2026-12-05 23:59:59'),
+  (2, 'TOPIC_REGISTRATION', 'Sinh viên đăng ký đề tài', '2026-12-06 00:00:00',             TIMESTAMP(@reg_end, '23:59:59')),
+  (2, 'REPORT_SUBMISSION',  'Nộp báo cáo cuối kỳ',      TIMESTAMP(@rep_start, '00:00:00'), '2027-01-04 23:59:59'),
+  (2, 'DEFENSE',            'Bảo vệ trước hội đồng',    '2027-01-05 00:00:00',             '2027-01-09 23:59:59');
 
 -- ---------- Chủ đề đề tài (Sprint 5: gom đồ án theo chủ đề vào hội đồng) ----------
 -- Chủ đề của từng đề tài gán ngay trước mục Hội đồng bảo vệ (UPDATE topics SET theme_id ...).

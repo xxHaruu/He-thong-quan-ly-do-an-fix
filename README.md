@@ -22,6 +22,10 @@ Chỉ cần cài Docker Desktop (Windows/macOS) hoặc Docker Engine + Docker Co
 docker compose up -d --build
 ```
 
+Nếu máy đã cài MySQL cục bộ chiếm cổng `3306` hoặc có dịch vụ dùng cổng `8000`, đặt biến môi trường `MYSQL_PORT` / `BACKEND_PORT` (đã hỗ trợ sẵn trong [`docker-compose.yml`](docker-compose.yml)) trước khi chạy:
+- **PowerShell (Windows):** `$env:MYSQL_PORT="3307"; $env:BACKEND_PORT="8000"; docker compose up -d --build`
+- **Bash (Linux / macOS / WSL):** `MYSQL_PORT=3307 BACKEND_PORT=8000 docker compose up -d --build`
+
 Lần đầu chạy bản này, Docker tự tạo volume `mysql_demo` và nạp [schema](database/db/init/01-schema.sql), [dữ liệu tham chiếu](database/db/init/02-seed-reference.sql) và [dữ liệu demo](database/db/init/03-seed-demo.sql). Cả hai cách chạy MySQL bằng Compose đều dùng chung volume này. Không cần chạy SQL thủ công. Dữ liệu từ volume cũ không được nhập vào bản demo. Các lần khởi động sau giữ dữ liệu đã thay đổi.
 
 Sau khi lệnh chạy xong, **không cần chạy thêm `uvicorn` hay lệnh khởi động nào khác** (container `thesis_backend` tự động chạy sẵn server web + API):
@@ -123,6 +127,7 @@ Quy ước email: giảng viên `<tên>.<chữ cái đầu họ + tên đệm>@d
 
 ### Mốc thời gian của đợt hiện tại (HK 2026.1)
 
-- Đề xuất đề tài: 23/11 – 05/12/2026 · Đăng ký đề tài: **06/12 – 20/12/2026**.
-- Sprint 2 không cho hai mốc chồng nhau, nên giảng viên chỉ tạo đề tài **mới** trong mốc đề xuất (đề tài bị yêu cầu chỉnh sửa vẫn sửa được tới hết mốc đăng ký). Muốn demo tạo đề tài mới: đăng nhập giáo vụ, vào **Học kỳ & đợt đồ án**, dời mốc đề xuất sang ngày hiện tại (và mốc đăng ký ra sau).
+- Đề xuất đề tài (`TOPIC_PROPOSAL`): 23/11 – 05/12/2026 · Đăng ký đề tài (`TOPIC_REGISTRATION`): từ **06/12/2026**, tự động mở tối thiểu 7 ngày kể từ lúc nạp DB (tối đa đến **02/01/2027**, đồng thời tự đẩy mốc nộp báo cáo sang ngày liền sau để không chồng lấn mốc bảo vệ **05/01 – 09/01/2027**).
+- Sprint 2 không cho các mốc chồng nhau (`TOPIC_PROPOSAL < TOPIC_REGISTRATION < REPORT_SUBMISSION < DEFENSE`), nên giảng viên chỉ tạo đề tài **mới** trong mốc đề xuất (đề tài bị yêu cầu chỉnh sửa vẫn sửa được tới hết mốc đăng ký).
+- Muốn demo **tạo đề tài mới** hoặc **mở lại đăng ký nguyện vọng** (`TOPIC_REGISTRATION`, vd với tài khoản `quan.lm234906@sis.demo.edu.vn` khi chạy sau hạn mốc): đăng nhập giáo vụ (`ha.nguyen@demo.edu.vn`), vào **Học kỳ & đợt đồ án**, dời mốc `TOPIC_PROPOSAL` / `TOPIC_REGISTRATION` sang khoảng ngày hiện tại (và dời các mốc kế tiếp nếu cần để không chồng nhau).
 - Để đặt lại demo và xóa cả file đã nộp, chạy ở thư mục gốc: `docker compose down -v && docker compose up -d --build`.
