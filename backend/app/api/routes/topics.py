@@ -90,6 +90,11 @@ def _lock(db: Session) -> str:
     return " FOR UPDATE" if db.get_bind().dialect.name == "mysql" else ""
 
 
+def _share_lock(db: Session) -> str:
+    """Khoá chia sẻ khi chạy MySQL để đọc trạng thái mới nhất mà không xung đột khoá giữa các lượt duyệt."""
+    return " FOR SHARE" if db.get_bind().dialect.name == "mysql" else ""
+
+
 @contextmanager
 def _writing(db: Session) -> Iterator[None]:
     """
@@ -701,7 +706,7 @@ def _incoming_sort_key(r: dict) -> tuple:
     rồi đã nhận, rồi đã xử lý gần nhất.
     """
     if r["status"] == "PENDING":
-        group = 1 if r["waiting_for_rank"] else 0
+        group = 1 if (r["waiting_for_rank"] or r.get("student_status") != "ACTIVE") else 0
         return (group, r["preference_rank"], r["created_at"] or datetime.min, 0)
     group = 2 if r["status"] == "APPROVED" else 3
     decided = r["decided_at"].timestamp() if r["decided_at"] else 0
@@ -726,7 +731,7 @@ def incoming_registrations(user: dict = Depends(require_roles("LECTURER")), db: 
         rows = db.execute(
             text("""
                 SELECT r.id, r.topic_id, r.student_id, u.full_name AS student_name, u.email AS student_email,
-                       sp.student_code, sp.class_name, sp.cohort, d.name AS department_name,
+                       u.status AS student_status, sp.student_code, sp.class_name, sp.cohort, d.name AS department_name,
                        r.preference_rank, r.message, r.status, r.decision_note, r.decided_at, r.created_at,
                        (SELECT COUNT(*) FROM topic_registrations o JOIN topics ot ON ot.id = o.topic_id
                         WHERE o.student_id = r.student_id AND o.status = 'PENDING' AND o.id <> r.id
@@ -746,8 +751,8 @@ def incoming_registrations(user: dict = Depends(require_roles("LECTURER")), db: 
         by_topic: dict[int, list[dict]] = {}
         for r in rows:
             item = {k: r[k] for k in (
-                "id", "student_id", "student_name", "student_code", "student_email", "class_name", "cohort",
-                "department_name", "preference_rank", "message", "status", "decision_note",
+                "id", "student_id", "student_name", "student_code", "student_email", "student_status",
+                "class_name", "cohort", "department_name", "preference_rank", "message", "status", "decision_note",
             )}
             item["decided_at"] = _dt(r["decided_at"])
             item["created_at"] = _dt(r["created_at"])
@@ -819,6 +824,15 @@ def decide_registration(
 
     if topic["status"] != "APPROVED":
         raise _http(status.HTTP_400_BAD_REQUEST, "Đề tài không còn mở nhận sinh viên")
+    student_status = db.execute(
+        text(f"SELECT status FROM users WHERE id = :sid{_share_lock(db)}"),
+        {"sid": reg["student_id"]},
+    ).scalar()
+    if student_status != "ACTIVE":
+        raise _http(
+            status.HTTP_409_CONFLICT,
+            "Tài khoản sinh viên đã bị vô hiệu hoá, không thể nhận vào đề tài",
+        )
     approved = db.execute(
         text("SELECT COUNT(*) FROM topic_registrations WHERE topic_id = :tid AND status = 'APPROVED'"),
         {"tid": reg["topic_id"]},
@@ -1059,9 +1073,9 @@ def assign_student(
     dept = _lecturer_department(db, user["id"])
 
     student = db.execute(
-        text("""
+        text(f"""
             SELECT u.id, u.full_name, u.status FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-            WHERE sp.user_id = :id
+            WHERE sp.user_id = :id{_share_lock(db)}
         """),
         {"id": payload.student_id},
     ).mappings().first()

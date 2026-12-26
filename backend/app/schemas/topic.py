@@ -229,6 +229,7 @@ class IncomingRegistrationOut(BaseModel):
     student_name: str
     student_code: str
     student_email: str
+    student_status: str = "ACTIVE"
     class_name: str | None
     cohort: str | None
     department_name: str

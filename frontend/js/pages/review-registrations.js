@@ -32,7 +32,7 @@
         });
         const pendingRegs = topics.flatMap((t) => t.registrations.filter((r) => r.status === "PENDING"));
         const pending = pendingRegs.length;
-        const waiting = pendingRegs.filter((r) => r.waiting_for_rank).length;
+        const waiting = pendingRegs.filter((r) => r.waiting_for_rank && (!r.student_status || r.student_status === "ACTIVE")).length;
         const taken = topics.reduce((n, t) => n + t.approved_count, 0);
         const seats = topics.reduce((n, t) => n + t.max_students, 0);
         document.getElementById("props").innerHTML = `
@@ -68,23 +68,25 @@
 
     function rowHtml(t, r) {
         const pending = r.status === "PENDING";
+        const disabledAccount = Boolean(r.student_status && r.student_status !== "ACTIVE");
         // Quy tắc NV trên xét trước: còn NV cao hơn đang chờ thì chưa nhận được (backend cũng chặn)
-        const waiting = pending && r.waiting_for_rank;
+        const waiting = pending && !disabledAccount && r.waiting_for_rank;
         const meta = [r.student_code, r.class_name, r.department_name].filter(Boolean).map(esc).join(" · ");
         return `<div class="reg-row${pending ? "" : " is-done"}">
             <span class="nv-badge${r.preference_rank === 1 ? " is-first" : ""}" title="Sinh viên xếp đề tài này là nguyện vọng ${r.preference_rank}">NV${r.preference_rank}</span>
             <div>
-                <p class="reg-student">${esc(r.student_name)}</p>
+                <p class="reg-student">${esc(r.student_name)}${disabledAccount ? ' <span class="badge badge-danger">Tài khoản đã vô hiệu hoá</span>' : ""}</p>
                 <p class="reg-meta">${meta} · <a class="link" href="mailto:${esc(r.student_email)}">${esc(r.student_email)}</a></p>
                 <p class="reg-meta">Gửi ${GPM.fmtDateTime(r.created_at)}${pending && r.other_pending ? ` · còn ${r.other_pending} nguyện vọng khác đang chờ` : ""}</p>
                 ${r.message ? `<p class="reg-message">${esc(r.message)}</p>` : ""}
                 ${!pending && r.decision_note ? `<p class="reg-note">${esc(r.decision_note)}</p>` : ""}
+                ${pending && disabledAccount ? `<p class="reg-wait" id="disabled-${r.id}">${icon("alert", "icon-sm")}Tài khoản sinh viên đã bị vô hiệu hoá nên không thể nhận vào đề tài. Bạn có thể từ chối để xử lý nguyện vọng này.</p>` : ""}
                 ${waiting ? `<p class="reg-wait" id="wait-${r.id}">${icon("clock", "icon-sm")}Chờ NV${r.waiting_for_rank} của sinh viên được xét. Bạn nhận được khi NV${r.waiting_for_rank} có kết quả hoặc khi hết mốc đăng ký.</p>` : ""}
             </div>
             <div class="reg-actions">
                 ${pending
                     ? `<button type="button" class="btn btn-sm btn-secondary" data-reject="${r.id}">Từ chối</button>
-                       <button type="button" class="btn btn-sm" data-accept="${r.id}" ${t.is_full || waiting ? "disabled" : ""}${waiting ? ` aria-describedby="wait-${r.id}"` : ""}>${icon("check", "icon-sm")}Nhận</button>`
+                       <button type="button" class="btn btn-sm" data-accept="${r.id}" ${t.is_full || waiting || disabledAccount ? "disabled" : ""}${disabledAccount ? ` aria-describedby="disabled-${r.id}"` : (waiting ? ` aria-describedby="wait-${r.id}"` : "")}>${icon("check", "icon-sm")}Nhận</button>`
                     : GPM.badge(GPM.PREFERENCE_STATUS, r.status)}
             </div>
         </div>`;

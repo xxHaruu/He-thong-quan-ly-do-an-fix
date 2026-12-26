@@ -580,6 +580,35 @@ class Sprint3Tests(unittest.TestCase):
         self.assertEqual(code, 404)
         self.assertIn("chưa có đợt đồ án", data["detail"])
 
+    def test_cannot_approve_disabled_student_registration(self):
+        # Đề tài 1 có max_students = 1 của GV_CS; SV_A (id=10) và SV_B (id=11) cùng đăng ký NV1
+        self._windows("closed", "open")
+        self.assertEqual(self.call(SV_A, "PUT", "/api/registrations/me", {"preferences": [{"topic_id": 1}]})[0], 200)
+        self.assertEqual(self.call(SV_B, "PUT", "/api/registrations/me", {"preferences": [{"topic_id": 1}]})[0], 200)
+        reg_a = self.reg_id(SV_A, 1)
+        reg_b = self.reg_id(SV_B, 1)
+
+        # Admin vô hiệu hóa tài khoản SV_A
+        with self.SessionLocal() as db:
+            db.execute(text("UPDATE users SET status = 'DISABLED' WHERE id = 10"))
+            db.commit()
+
+        # Kỳ vọng 1: GV KHÔNG thể bấm Nhận (APPROVED) tài khoản DISABLED -> 409
+        code, data = self.call(GV_CS, "POST", f"/api/registrations/{reg_a}/decision", {"decision": "APPROVED"})
+        self.assertEqual(code, 409, data)
+
+        # Kỳ vọng 2: SV_B (ACTIVE) không bị tự động từ chối oan, vẫn đang PENDING
+        self.assertEqual(self.regs_of(SV_B)[1]["status"], "PENDING")
+
+        # Kỳ vọng 3: GV vẫn Từ chối (REJECTED) được nguyện vọng treo của SV_A và Nhận được SV_B
+        code_rej, _ = self.call(
+            GV_CS, "POST", f"/api/registrations/{reg_a}/decision",
+            {"decision": "REJECTED", "note": "Tài khoản sinh viên đã bị vô hiệu hóa"},
+        )
+        self.assertEqual(code_rej, 200)
+        code_ok, _ = self.call(GV_CS, "POST", f"/api/registrations/{reg_b}/decision", {"decision": "APPROVED"})
+        self.assertEqual(code_ok, 200)
+
 
 if __name__ == "__main__":
     unittest.main()
