@@ -999,6 +999,81 @@ class Sprint4Tests(unittest.TestCase):
         self.assertIn("data-remove-att", reports_js)
         self.assertRegex(seed_ref, r"\(1,\s*6,\s*1,\s*1,\s*1,\s*0,\s*0,")
 
+    def test_update_meeting_slot_rejects_past_time_and_past_slot(self):
+        """DR08-01-06: PUT /api/meeting-slots/{id} phải chặn dời slot về quá khứ và chặn sửa slot đã diễn ra."""
+        future_start = datetime.now() + timedelta(days=3)
+        future_end = future_start + timedelta(minutes=30)
+        code, slot = self.call(
+            GV_CS,
+            "POST",
+            "/api/meeting-slots",
+            {
+                "start_at": future_start.strftime(FMT),
+                "end_at": future_end.strftime(FMT),
+                "mode": "ONLINE",
+                "meeting_link": "https://meet.google.com/future-1",
+            },
+        )
+        self.assertEqual(code, 201, slot)
+        self.assertEqual(self.call(SV_A, "POST", f"/api/meeting-slots/{slot['id']}/book", {})[0], 200)
+
+        # 1) Cố dời slot BOOKED sang quá khứ -> phải bị chặn 400
+        past_start = datetime.now() - timedelta(days=2)
+        past_end = past_start + timedelta(minutes=30)
+        code_past, err_past = self.call(
+            GV_CS,
+            "PUT",
+            f"/api/meeting-slots/{slot['id']}",
+            {
+                "start_at": past_start.strftime(FMT),
+                "end_at": past_end.strftime(FMT),
+                "mode": "ONLINE",
+                "meeting_link": "https://meet.google.com/past",
+            },
+        )
+        self.assertEqual(code_past, 400, err_past)
+
+        # 2) Cập nhật sang khung giờ tương lai khác -> vẫn thành công 200
+        next_start = future_start + timedelta(days=1)
+        next_end = next_start + timedelta(minutes=30)
+        code_ok, updated = self.call(
+            GV_CS,
+            "PUT",
+            f"/api/meeting-slots/{slot['id']}",
+            {
+                "start_at": next_start.strftime(FMT),
+                "end_at": next_end.strftime(FMT),
+                "mode": "ONLINE",
+                "meeting_link": "https://meet.google.com/future-2",
+            },
+        )
+        self.assertEqual(code_ok, 200, updated)
+
+        # 3) Slot đã diễn ra trong quá khứ -> không cho phép chỉnh sửa (400)
+        with self.SessionLocal() as db:
+            past_id = int(
+                db.execute(
+                    text("""
+                        INSERT INTO meeting_slots (lecturer_id, start_at, end_at, mode, meeting_link, status)
+                        VALUES (3, :s, :e, 'ONLINE', 'https://meet.google.com/old', 'AVAILABLE')
+                    """),
+                    {"s": past_start.strftime(FMT), "e": past_end.strftime(FMT)},
+                ).lastrowid
+            )
+            db.commit()
+        code_hist, err_hist = self.call(
+            GV_CS,
+            "PUT",
+            f"/api/meeting-slots/{past_id}",
+            {
+                "start_at": (future_start + timedelta(days=2)).strftime(FMT),
+                "end_at": (future_start + timedelta(days=2, minutes=30)).strftime(FMT),
+                "mode": "ONLINE",
+                "meeting_link": "https://meet.google.com/revive-old",
+            },
+        )
+        self.assertEqual(code_hist, 400, err_hist)
+
 
 if __name__ == "__main__":
     unittest.main()

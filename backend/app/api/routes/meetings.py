@@ -549,7 +549,7 @@ def update_meeting_slot(
     now = _now()
     with _writing(db):
         existing = db.execute(
-            text(f"SELECT id, lecturer_id, status, project_id FROM meeting_slots WHERE id = :sid{_lock(db)}"),
+            text(f"SELECT id, lecturer_id, start_at, status, project_id FROM meeting_slots WHERE id = :sid{_lock(db)}"),
             {"sid": slot_id},
         ).mappings().first()
         if not existing:
@@ -560,6 +560,11 @@ def update_meeting_slot(
             require_writable_semester(db, project_id=existing["project_id"])
         if existing["status"] == "CANCELLED":
             raise _http(status.HTTP_400_BAD_REQUEST, "Không thể chỉnh sửa lịch họp đã hủy")
+        existing_start = _parse_dt(existing["start_at"])
+        if existing_start is not None and existing_start <= now:
+            raise _http(status.HTTP_400_BAD_REQUEST, "Không thể chỉnh sửa lịch họp đã bắt đầu hoặc đã qua")
+        if payload.start_at <= now:
+            raise _http(status.HTTP_400_BAD_REQUEST, "Chỉ có thể đặt khung lịch họp trong tương lai")
 
         if payload.mode == "OFFLINE":
             _require_active_room(db, payload.room_id)
