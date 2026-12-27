@@ -609,6 +609,45 @@ class Sprint3Tests(unittest.TestCase):
         code_ok, _ = self.call(GV_CS, "POST", f"/api/registrations/{reg_b}/decision", {"decision": "APPROVED"})
         self.assertEqual(code_ok, 200)
 
+    def test_assign_student_to_own_pending_topic_updates_existing_registration(self):
+        """DR02-02-03: CNBM phân công SV vào đúng đề tài SV đang có NV PENDING -> cập nhật bản ghi cũ, không tạo bản trùng."""
+        self._windows("closed", "open")
+        code, _ = self.call(
+            SV_A,
+            "PUT",
+            "/api/registrations/me",
+            {"preferences": [{"topic_id": 1}, {"topic_id": 2}]},
+        )
+        self.assertEqual(code, 200)
+        orig_reg1 = self.reg_id(SV_A, 1)
+        orig_reg2 = self.reg_id(SV_A, 2)
+
+        self._windows("closed", "closed")
+        code, ov = self.call(
+            HEAD_CS,
+            "POST",
+            "/api/assignments",
+            {"student_id": 10, "topic_id": 1, "note": "Khớp NV1"},
+        )
+        self.assertEqual(code, 200, ov)
+
+        code, state = self.call(SV_A, "GET", "/api/registrations/me")
+        self.assertEqual(code, 200, state)
+        topic1_regs = [r for r in state["registrations"] if r["topic_id"] == 1]
+        topic2_regs = [r for r in state["registrations"] if r["topic_id"] == 2]
+
+        # Phải giữ đúng 1 dòng cho topic 1 (cập nhật orig_reg1 sang APPROVED), không tự huỷ dòng gốc
+        self.assertEqual(len(topic1_regs), 1, topic1_regs)
+        self.assertEqual(topic1_regs[0]["id"], orig_reg1)
+        self.assertEqual(topic1_regs[0]["status"], "APPROVED")
+        self.assertEqual(topic1_regs[0]["decision_note"], "Chủ nhiệm bộ môn phân công: Khớp NV1")
+
+        # Chỉ nguyện vọng ở đề tài khác (topic 2) mới bị tự huỷ
+        self.assertEqual(len(topic2_regs), 1, topic2_regs)
+        self.assertEqual(topic2_regs[0]["id"], orig_reg2)
+        self.assertEqual(topic2_regs[0]["status"], "CANCELLED")
+        self.assertEqual(topic2_regs[0]["decision_note"], "Tự huỷ: bạn đã được nhận vào đề tài khác")
+
 
 if __name__ == "__main__":
     unittest.main()

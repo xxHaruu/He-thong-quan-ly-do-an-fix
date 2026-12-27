@@ -1110,14 +1110,34 @@ def assign_student(
     note = f"{ASSIGN_NOTE}: {payload.note}" if payload.note else ASSIGN_NOTE
     try:
         with _writing(db):
-            reg_id = int(db.execute(
-                text("""
-                    INSERT INTO topic_registrations (topic_id, student_id, preference_rank, message, status,
-                                                     decided_by, decision_note, decided_at, created_at, updated_at)
-                    VALUES (:tid, :sid, 1, NULL, 'APPROVED', :uid, :note, :now, :now, :now)
+            existing_pending = db.execute(
+                text(f"""
+                    SELECT id FROM topic_registrations
+                    WHERE topic_id = :tid AND student_id = :sid AND status = 'PENDING'
+                    ORDER BY id ASC LIMIT 1{_lock(db)}
                 """),
-                {"tid": topic["id"], "sid": student["id"], "uid": user["id"], "note": note, "now": now},
-            ).lastrowid)
+                {"tid": topic["id"], "sid": student["id"]},
+            ).scalar()
+            if existing_pending is not None:
+                reg_id = int(existing_pending)
+                db.execute(
+                    text("""
+                        UPDATE topic_registrations
+                        SET status = 'APPROVED', decided_by = :uid, decision_note = :note,
+                            decided_at = :now, updated_at = :now
+                        WHERE id = :id
+                    """),
+                    {"id": reg_id, "uid": user["id"], "note": note, "now": now},
+                )
+            else:
+                reg_id = int(db.execute(
+                    text("""
+                        INSERT INTO topic_registrations (topic_id, student_id, preference_rank, message, status,
+                                                         decided_by, decision_note, decided_at, created_at, updated_at)
+                        VALUES (:tid, :sid, 1, NULL, 'APPROVED', :uid, :note, :now, :now, :now)
+                    """),
+                    {"tid": topic["id"], "sid": student["id"], "uid": user["id"], "note": note, "now": now},
+                ).lastrowid)
             _admit_student(
                 db, topic_id=topic["id"], title=topic["title"], period_id=period["id"], advisor_id=topic["lecturer_id"],
                 max_students=topic["max_students"], approved_before=approved,
