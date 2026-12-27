@@ -13,10 +13,12 @@ erDiagram
   council_members {
     bigint council_id PK, FK
     bigint lecturer_id PK, FK
+    varchar unique_role UK
   }
   defense_councils {
     bigint id PK
     bigint period_id FK
+    varchar code UK
     bigint room_id FK
     bigint created_by FK
     bigint approved_by FK
@@ -24,8 +26,9 @@ erDiagram
   defense_sessions {
     bigint id PK
     bigint council_id FK
-    bigint project_id FK
+    bigint project_id FK, UK
     bigint reviewer_id FK
+    smallint order_no UK
   }
   faculties {
     bigint id PK
@@ -43,6 +46,7 @@ erDiagram
   grade_rubrics {
     bigint id PK
     bigint period_id FK
+    enum grader_role UK
   }
   grades {
     bigint id PK

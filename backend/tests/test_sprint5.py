@@ -608,6 +608,39 @@ class Sprint5Tests(unittest.TestCase):
         # Sinh viên không vào được trang chấm điểm
         self.assertEqual(self.call(SV10, "GET", "/api/grading")[0], 403)
 
+    def test_council_completed_requires_approval_metadata_and_erd_keys(self):
+        """DR04-02-05: CHECK chk_councils_approved chặn hội đồng COMPLETED thiếu approved_by/approved_at & ERD đủ khóa."""
+        from pathlib import Path
+        from sqlalchemy.exc import IntegrityError
+
+        with self.SessionLocal() as db:
+            with self.assertRaises(IntegrityError):
+                db.execute(
+                    text("""
+                        INSERT INTO defense_councils (
+                            period_id, code, name, room_id, start_at, end_at, status, created_by, approved_by, approved_at
+                        )
+                        VALUES (1, 'BADCHK', 'Hội đồng thiếu duyệt', 1, :s, :e, 'COMPLETED', 6, NULL, NULL)
+                    """),
+                    {
+                        "s": datetime.combine(self.day, datetime.min.time()).replace(hour=8),
+                        "e": datetime.combine(self.day, datetime.min.time()).replace(hour=10),
+                    },
+                )
+                db.commit()
+
+        repo_root = Path(__file__).resolve().parents[2]
+        schema_sql = (repo_root / "database" / "db" / "init" / "01-schema.sql").read_text(encoding="utf-8")
+        erd_md = (repo_root / "database" / "docs" / "ERD.md").read_text(encoding="utf-8")
+        self.assertIn("status NOT IN ('APPROVED', 'COMPLETED')", schema_sql)
+        council_block = schema_sql.split("CREATE TABLE defense_councils", 1)[1].split("CREATE TABLE council_members", 1)[0]
+        self.assertNotIn("Chủ nhiệm bộ môn", council_block)
+        self.assertIn("varchar unique_role UK", erd_md)
+        self.assertIn("varchar code UK", erd_md)
+        self.assertIn("bigint project_id FK, UK", erd_md)
+        self.assertIn("smallint order_no UK", erd_md)
+        self.assertIn("enum grader_role UK", erd_md)
+
 
 if __name__ == "__main__":
     unittest.main()

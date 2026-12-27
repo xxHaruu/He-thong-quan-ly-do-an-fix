@@ -311,7 +311,7 @@ CREATE TABLE defense_councils (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (period_id, code),
     CHECK (end_at > start_at),
-    CHECK (status <> 'APPROVED' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)),
+    CHECK (status NOT IN ('APPROVED', 'COMPLETED') OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)),
     FOREIGN KEY (period_id) REFERENCES thesis_periods (id),
     FOREIGN KEY (room_id) REFERENCES rooms (id),
     FOREIGN KEY (created_by) REFERENCES users (id),
