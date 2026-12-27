@@ -477,19 +477,21 @@ def _validate(db: Session, period: dict, data: dict, council_id: int | None) -> 
     ]
 
 
-def _lock_resources(db: Session, data: dict) -> None:
+def _lock_resources(db: Session, data: dict, period_id: int | None = None) -> None:
     """
     R8 khi nhiều người lưu cùng lúc: khóa dòng phòng và giảng viên liên quan (theo thứ tự id để tránh deadlock)
     TRƯỚC khi kiểm tra trùng lịch. Giao dịch thứ hai phải chờ giao dịch đầu ghi xong rồi mới kiểm tra,
     nên không thể cùng lọt (trigger chỉ chặn trùng giảng viên, không chặn trùng phòng). SQLite bỏ qua.
     """
+    # MySQL (REPEATABLE READ) chụp "ảnh" dữ liệu ở câu đọc đầu tiên của giao dịch (vd lúc kiểm tra đăng nhập).
+    # Kết thúc giao dịch chỉ-đọc trước, khóa ngay đầu giao dịch mới (kèm khóa chia sẻ học kỳ FOR SHARE OF s
+    # để giữ xuyên suốt tới lúc commit ghi), các câu đọc sau khi có khóa sẽ thấy dữ liệu mới nhất.
+    if _lock(db):
+        db.commit()
+    if period_id is not None:
+        require_writable_semester(db, period_id=period_id)
     if not _lock(db):
         return
-    # MySQL (REPEATABLE READ) chụp "ảnh" dữ liệu ở câu đọc đầu tiên của giao dịch (vd lúc kiểm tra đăng nhập).
-    # Nếu chỉ khóa rồi đọc tiếp trong giao dịch cũ, người thứ hai vẫn kiểm tra trùng lịch trên ảnh CŨ
-    # (chưa có hội đồng người thứ nhất vừa lưu). Kết thúc giao dịch chỉ-đọc trước, khóa ngay đầu giao dịch mới,
-    # các câu đọc sau khi có khóa sẽ thấy dữ liệu mới nhất. (Phát hiện nhờ integration_tests/test_mysql.py)
-    db.commit()
     # Cùng khóa với thao tác thu hồi điều kiện bảo vệ, trước khi đọc trạng thái đồ án.
     project_ids = _ids(s["project_id"] for s in data["sessions"])
     if project_ids:
@@ -841,9 +843,8 @@ def create_council(
     db: Session = Depends(get_db),
 ):
     period = _period(db)
-    require_writable_semester(db, period_id=period["id"])
     data = _payload_dict(payload)
-    _lock_resources(db, data)
+    _lock_resources(db, data, period_id=period["id"])
     schedule = _validate(db, period, data, None)
     with _writing(db):
         db.execute(
@@ -878,7 +879,7 @@ def update_council(
     if c["status"] != "DRAFT":
         raise _http(status.HTTP_409_CONFLICT, f"Hội đồng đang ở trạng thái {STATUS_LABEL[c['status']]}, chỉ sửa được khi Nháp")
     data = _payload_dict(payload)
-    _lock_resources(db, data)
+    _lock_resources(db, data, period_id=c["period_id"])
     if _council_row(db, council_id, lock=True)["status"] != "DRAFT":   # kiểm tra lại sau khi có khóa
         raise _http(status.HTTP_409_CONFLICT, "Hội đồng vừa được chốt hoặc hủy, tải lại trang")
     schedule = _validate(db, period, data, council_id)
@@ -915,7 +916,7 @@ def approve_council(
     _require_head_of(db, council_id, user)
     require_writable_semester(db, period_id=c["period_id"])
     period = _period(db)
-    _lock_resources(db, data)
+    _lock_resources(db, data, period_id=c["period_id"])
     if _council_row(db, council_id, lock=True)["status"] != "DRAFT":   # người khác vừa chốt / giáo vụ vừa hủy
         raise _http(status.HTTP_409_CONFLICT, "Hội đồng vừa được chốt hoặc hủy, tải lại trang")
     _validate(db, period, data, council_id)   # dữ liệu có thể đã thay đổi từ lúc lưu nháp

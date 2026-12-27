@@ -641,6 +641,59 @@ class Sprint5Tests(unittest.TestCase):
         self.assertIn("smallint order_no UK", erd_md)
         self.assertIn("enum grader_role UK", erd_md)
 
+    def test_council_writes_recheck_writable_semester_after_lock_commit(self):
+        """DR08-01-07: create/update/approve hội đồng phải kiểm tra học kỳ lưu trữ trong cùng giao dịch sau _lock_resources."""
+        from unittest.mock import patch
+        from app.api.routes import defense as defense_routes
+
+        original_lock = defense_routes._lock_resources
+
+        def archive_semester():
+            with self.SessionLocal() as db:
+                db.execute(
+                    text("UPDATE semesters SET is_current = 0, end_date = :end WHERE id = 1"),
+                    {"end": date.today() - timedelta(days=2)},
+                )
+                db.commit()
+
+        def restore_semester():
+            with self.SessionLocal() as db:
+                db.execute(
+                    text("UPDATE semesters SET is_current = 1, end_date = :end WHERE id = 1"),
+                    {"end": date.today() + timedelta(days=90)},
+                )
+                db.commit()
+
+        def lock_after_concurrent_archive(db, data, *args, **kwargs):
+            # Mô phỏng Giáo vụ lưu trữ học kỳ ngay tại ranh giới db.commit() của _lock_resources
+            archive_semester()
+            return original_lock(db, data, *args, **kwargs)
+
+        # 1) create_council: lưu trữ đồng thời trước khi khóa -> phải trả 409, không tạo hội đồng
+        with patch.object(defense_routes, "_lock_resources", side_effect=lock_after_concurrent_archive):
+            code, data = self.call(STAFF, "POST", "/api/councils", self.council_body(code="ARC01"))
+        self.assertEqual(code, 409, data)
+        self.assertIn("Học kỳ đã được lưu trữ", data["detail"])
+        restore_semester()
+
+        # Tạo hội đồng nháp hợp lệ để kiểm tra update_council và approve_council
+        cid = self.create(code="ARC02")["id"]
+
+        # 2) update_council: lưu trữ đồng thời tại ranh giới _lock_resources -> phải trả 409
+        with patch.object(defense_routes, "_lock_resources", side_effect=lock_after_concurrent_archive):
+            code, data = self.call(
+                STAFF, "PUT", f"/api/councils/{cid}", self.council_body(code="ARC02", name="Tên sửa trái phép")
+            )
+        self.assertEqual(code, 409, data)
+        self.assertIn("Học kỳ đã được lưu trữ", data["detail"])
+        restore_semester()
+
+        # 3) approve_council: lưu trữ đồng thời tại ranh giới _lock_resources -> phải trả 409
+        with patch.object(defense_routes, "_lock_resources", side_effect=lock_after_concurrent_archive):
+            code, data = self.call(DEAN, "POST", f"/api/councils/{cid}/approve")
+        self.assertEqual(code, 409, data)
+        self.assertIn("Học kỳ đã được lưu trữ", data["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
