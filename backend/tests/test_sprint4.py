@@ -931,6 +931,74 @@ class Sprint4Tests(unittest.TestCase):
         self.assertEqual(self.call(STAFF, "GET", "/api/councils")[1]["unscheduled_projects"], 1)
         self.assertEqual(self.call(GV_CS, "PATCH", path, confirm)[0], 200)
 
+    def test_report_attachments_add_delete_and_ui_rbac_consistency(self):
+        """DR03-01-04: US-5.3 AC2 — bổ sung/gỡ đính kèm khi SUBMITTED (giữ tối thiểu 1), nối UI/API & quyền DB."""
+        due = (date.today() + timedelta(days=3)).isoformat()
+        code, ms = self.call(
+            GV_CS,
+            "POST",
+            "/api/projects/1/milestones",
+            {"title": "Mốc DR03", "milestone_type": "WEEKLY", "due_date": due},
+        )
+        self.assertEqual(code, 201, ms)
+
+        code, rep = self.call(
+            SV_A,
+            "POST",
+            "/api/projects/1/reports",
+            {
+                "milestone_id": ms["id"],
+                "title": "Báo cáo kiểm thử đính kèm",
+                "attachments": [{"kind": "LINK", "url": "https://github.com/demo/att-1"}],
+            },
+        )
+        self.assertEqual(code, 201, rep)
+        att1_id = rep["attachments"][0]["id"]
+
+        # Bổ sung liên kết thứ 2 khi báo cáo đang SUBMITTED -> 201
+        code, att2 = self.call(
+            SV_A,
+            "POST",
+            f"/api/reports/{rep['id']}/attachments",
+            {"kind": "LINK", "url": "https://github.com/demo/att-2"},
+        )
+        self.assertEqual(code, 201, att2)
+
+        # SV nhóm khác không được gỡ đính kèm -> 403
+        self.assertEqual(self.call(SV_C, "DELETE", f"/api/attachments/{att2['id']}")[0], 403)
+
+        # SV nhóm gỡ đính kèm thứ 2 -> 204; cố gỡ đính kèm cuối cùng -> 400
+        self.assertEqual(self.call(SV_A, "DELETE", f"/api/attachments/{att2['id']}")[0], 204)
+        code_last, err_last = self.call(SV_A, "DELETE", f"/api/attachments/{att1_id}")
+        self.assertEqual(code_last, 400, err_last)
+        self.assertIn("ít nhất một", err_last["detail"])
+
+        # Sau khi GV duyệt -> không được bổ sung hay gỡ đính kèm (400)
+        self.assertEqual(self.call(GV_CS, "POST", f"/api/reports/{rep['id']}/review", {"decision": "APPROVED"})[0], 200)
+        self.assertEqual(
+            self.call(
+                SV_A,
+                "POST",
+                f"/api/reports/{rep['id']}/attachments",
+                {"kind": "LINK", "url": "https://github.com/demo/att-3"},
+            )[0],
+            400,
+        )
+        self.assertEqual(self.call(SV_A, "DELETE", f"/api/attachments/{att1_id}")[0], 400)
+
+        # Kiểm chứng đồng bộ Frontend (data.js + reports.js) & DB RBAC (02-seed-reference.sql)
+        repo_root = Path(__file__).resolve().parents[2]
+        data_js = (repo_root / "frontend" / "js" / "data.js").read_text(encoding="utf-8")
+        reports_js = (repo_root / "frontend" / "js" / "pages" / "reports.js").read_text(encoding="utf-8")
+        seed_ref = (repo_root / "database" / "db" / "init" / "02-seed-reference.sql").read_text(encoding="utf-8")
+
+        self.assertIn("/attachments", data_js)
+        self.assertIn("removeAttachment", data_js)
+        self.assertIn("addAttachment", data_js)
+        self.assertIn("data-add-att", reports_js)
+        self.assertIn("data-remove-att", reports_js)
+        self.assertRegex(seed_ref, r"\(1,\s*6,\s*1,\s*1,\s*1,\s*0,\s*0,")
+
 
 if __name__ == "__main__":
     unittest.main()

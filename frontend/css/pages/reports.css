@@ -47,6 +47,10 @@
 .att .icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--color-text-muted); }
 .att-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
 .att-size { color: var(--color-text-muted); white-space: nowrap; }
+.att-item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
+.att-remove { color: var(--color-text-muted); }
+.att-remove:hover { color: var(--color-danger); }
+.rv-att-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 
 .rv-feedback { margin-top: var(--space-3); }
 .rv-feedback .callout-body p + p { margin-top: 2px; }

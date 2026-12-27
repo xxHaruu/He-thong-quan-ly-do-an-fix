@@ -45,7 +45,7 @@ INSERT INTO role_permissions (role_id, resource_id, can_create, can_read, can_up
   (2, 5, 1, 1, 1, 1, 0, NULL),
   (4, 5, 0, 1, 0, 0, 0, NULL),
   (3, 5, 0, 1, 0, 0, 0, NULL),
-  (1, 6, 1, 1, 0, 0, 0, 'C = Nộp báo cáo; nộp lại = tạo phiên bản mới (Sprint 4 - Q5)'),
+  (1, 6, 1, 1, 1, 0, 0, 'C = Nộp báo cáo; U = Bổ sung/gỡ đính kèm khi SUBMITTED (US-5.3 AC2)'),
   (2, 6, 0, 1, 1, 0, 1, 'U/A = Nhận xét, duyệt / yêu cầu sửa (Sprint 4 - Q1)'),
   (4, 6, 0, 1, 0, 0, 0, NULL),
   (3, 6, 0, 1, 0, 0, 0, NULL),

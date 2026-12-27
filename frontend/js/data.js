@@ -181,6 +181,13 @@
         });
     }
 
+    async function addReportAttachment(reportId, item) {
+        const body = item.kind === "FILE"
+            ? { kind: "FILE", file_name: item.file.name, mime_type: item.file.type || null, content_base64: await fileToBase64(item.file) }
+            : { kind: "LINK", url: item.url };
+        return GPM.api(`/api/reports/${reportId}/attachments`, { method: "POST", body });
+    }
+
     /* ---------- Lịch họp ---------- */
     /** SV: nhóm của mình + GVHD; GV: các nhóm mình hướng dẫn (để hiện thành viên) */
     async function meetingContext() {
@@ -438,6 +445,16 @@
             /** Tải file đính kèm (cần token nên không dùng link thường) */
             download: (att) => (useMock() ? GPM.mock.downloadAttachment(att)
                 : GPM.download(`/api/attachments/${att.id}/download`, att.file_name)),
+            /** US-5.3 AC2: bổ sung / gỡ đính kèm khi báo cáo đang SUBMITTED (giữ tối thiểu 1 đính kèm) */
+            addAttachmentLink: (reportId, url) => (useMock()
+                ? GPM.mock.addReportAttachment(reportId, { kind: "LINK", url })
+                : addReportAttachment(reportId, { kind: "LINK", url })),
+            addAttachmentFile: (reportId, file) => (useMock()
+                ? GPM.mock.addReportAttachment(reportId, { kind: "FILE", file })
+                : addReportAttachment(reportId, { kind: "FILE", file })),
+            removeAttachment: (attachmentId) => (useMock()
+                ? GPM.mock.removeAttachment(attachmentId)
+                : GPM.api(`/api/attachments/${attachmentId}`, { method: "DELETE" })),
         },
 
         /*

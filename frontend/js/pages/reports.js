@@ -283,6 +283,8 @@
 
     function versionHtml(r, isLatest) {
         const pending = r.status === "SUBMITTED";
+        const canEditAtt = Boolean(data.can_submit && isLatest && pending);
+        const canRemoveAtt = canEditAtt && r.attachments.length > 1;
         return `<article class="rv${isLatest ? " is-latest" : ""}${pending && isLatest ? " is-pending" : ""}">
             <div class="rv-head">
                 <span class="rv-version">Lần ${r.version_no}</span>
@@ -295,18 +297,24 @@
                 <span>${icon("clock")}<span class="num">${GPM.fmtDateTime(r.submitted_at)}</span></span>
             </div>
             ${r.content ? `<p class="rv-content">${esc(r.content)}</p>` : ""}
-            ${r.attachments.length ? `<div class="att-list">${r.attachments.map(attHtml).join("")}</div>` : ""}
+            ${r.attachments.length ? `<div class="att-list">${r.attachments.map((a) => attHtml(a, canRemoveAtt)).join("")}</div>` : ""}
+            ${canEditAtt ? `<div class="rv-att-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-add-att="${r.id}">${icon("plus", "icon-sm")}Thêm đính kèm</button>
+                ${r.attachments.length <= 1 ? '<span class="hint">Giữ tối thiểu 1 đính kèm khi báo cáo đang chờ duyệt.</span>' : ""}
+            </div>` : ""}
             ${r.reviewed_by ? feedbackHtml(r) : ""}
         </article>`;
     }
 
-    function attHtml(a) {
-        if (a.kind === "LINK") {
-            return `<a class="att" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" title="${esc(a.url)}">
-                ${icon("link")}<span class="att-name">${esc(shortUrl(a.url))}</span></a>`;
-        }
-        return `<button type="button" class="att" data-att="${a.id}" title="Tải ${esc(a.file_name)}">
-            ${icon("fileText")}<span class="att-name">${esc(a.file_name)}</span><span class="att-size">${fmtSize(a.file_size_bytes)}</span></button>`;
+    function attHtml(a, removable = false) {
+        const main = a.kind === "LINK"
+            ? `<a class="att" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" title="${esc(a.url)}">
+                ${icon("link")}<span class="att-name">${esc(shortUrl(a.url))}</span></a>`
+            : `<button type="button" class="att" data-att="${a.id}" title="Tải ${esc(a.file_name)}">
+                ${icon("fileText")}<span class="att-name">${esc(a.file_name)}</span><span class="att-size">${fmtSize(a.file_size_bytes)}</span></button>`;
+        if (!removable) return main;
+        const label = a.kind === "LINK" ? shortUrl(a.url) : a.file_name;
+        return `<span class="att-item">${main}<button type="button" class="btn btn-ghost btn-icon btn-sm att-remove" data-remove-att="${a.id}" title="Gỡ đính kèm" aria-label="Gỡ đính kèm ${esc(label)}">${icon("x", "icon-sm")}</button></span>`;
     }
 
     function feedbackHtml(r) {
@@ -491,7 +499,7 @@
                         <span>${icon("clock")}<span class="num">${GPM.fmtDateTime(report.submitted_at)}</span></span>
                         ${report.is_late ? '<span class="badge badge-warning">Nộp muộn</span>' : ""}
                     </div>
-                    ${report.attachments.length ? `<div class="att-list">${report.attachments.map(attHtml).join("")}</div>` : ""}
+                    ${report.attachments.length ? `<div class="att-list">${report.attachments.map((a) => attHtml(a, false)).join("")}</div>` : ""}
                 </div>
                 <fieldset class="field">
                     <legend class="label">Kết quả <span class="required" aria-hidden="true">*</span></legend>
@@ -603,6 +611,94 @@
         }
     }
 
+    function openAddAttachmentForm(report) {
+        if (!report) return;
+        let selectedFile = null;
+        const close = GPM.openModal({
+            title: "Thêm đính kèm cho báo cáo",
+            body: `<form class="form-stack" id="att-add-form" novalidate>
+                <p class="hint">${esc(report.title)} · lần ${report.version_no}</p>
+                <div class="field">
+                    <label class="label" for="add-att-file">Tải tệp PDF hoặc DOCX (tối đa 20 MB)</label>
+                    <input class="input" type="file" id="add-att-file" accept=".pdf,.docx,${PDF},${DOCX}">
+                </div>
+                <div class="field">
+                    <label class="label" for="add-att-link">Hoặc dán liên kết (https://…)</label>
+                    <input class="input" type="url" id="add-att-link" inputmode="url" placeholder="https://github.com/…">
+                </div>
+                <p class="field-error" id="add-att-error" hidden></p>
+            </form>`,
+            actions: [
+                { label: "Huỷ", variant: "secondary" },
+                { label: "Thêm đính kèm", onClick: () => form.requestSubmit() },
+            ],
+        });
+        const form = document.getElementById("att-add-form");
+        const fileInput = document.getElementById("add-att-file");
+        const linkInput = document.getElementById("add-att-link");
+        const errBox = document.getElementById("add-att-error");
+        const submitBtn = document.querySelector(".modal-footer .btn:last-child");
+
+        function setErr(msg) {
+            errBox.textContent = msg || "";
+            errBox.hidden = !msg;
+        }
+        fileInput.addEventListener("change", () => {
+            selectedFile = fileInput.files[0] || null;
+            setErr("");
+        });
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setErr("");
+            const url = linkInput.value.trim();
+            if (!selectedFile && !url) {
+                setErr("Chọn 1 tệp PDF/DOCX hoặc nhập 1 liên kết.");
+                return;
+            }
+            if (selectedFile) {
+                const okType = [PDF, DOCX].includes(selectedFile.type) || /\.(pdf|docx)$/i.test(selectedFile.name);
+                if (!okType) { setErr(`"${selectedFile.name}" không phải PDF hoặc DOCX.`); return; }
+                if (selectedFile.size > MAX_BYTES) { setErr(`"${selectedFile.name}" lớn hơn 20 MB.`); return; }
+            }
+            if (url && !/^https?:\/\/\S+\.\S+/i.test(url)) {
+                setErr("Link phải bắt đầu bằng http:// hoặc https://");
+                linkInput.focus();
+                return;
+            }
+            GPM.busy(submitBtn, true);
+            try {
+                if (selectedFile) await GPM.data.reports.addAttachmentFile(report.id, selectedFile);
+                if (url) await GPM.data.reports.addAttachmentLink(report.id, url);
+                close();
+                GPM.toast("Đã bổ sung đính kèm cho báo cáo");
+                loadDetail({ keepScroll: true });
+            } catch (err) {
+                GPM.busy(submitBtn, false);
+                GPM.formError(form, err.message);
+            }
+        });
+    }
+
+    async function removeAttachment(att) {
+        if (!att) return;
+        const label = att.kind === "LINK" ? shortUrl(att.url) : att.file_name;
+        const ok = await GPM.confirm({
+            title: "Gỡ đính kèm?",
+            message: `Bạn có chắc muốn gỡ "${label}" khỏi báo cáo đang chờ duyệt?`,
+            confirmLabel: "Gỡ đính kèm",
+            danger: true,
+        });
+        if (!ok) return;
+        try {
+            await GPM.data.reports.removeAttachment(att.id);
+            GPM.toast("Đã gỡ đính kèm");
+            loadDetail({ keepScroll: true });
+        } catch (err) {
+            GPM.toast(err.message, "danger", 6000);
+        }
+    }
+
     /* ---------- Sự kiện ---------- */
     pickerBox.addEventListener("click", (e) => {
         const tab = e.target.closest("[data-project]");
@@ -630,6 +726,11 @@
             changeEligibility(btn);
         } else if (btn.dataset.review) {
             openReviewForm(data.reports.find((r) => r.id === Number(btn.dataset.review)));
+        } else if (btn.dataset.addAtt) {
+            openAddAttachmentForm(data.reports.find((r) => r.id === Number(btn.dataset.addAtt)));
+        } else if (btn.dataset.removeAtt) {
+            const att = data.reports.flatMap((r) => r.attachments).find((a) => a.id === Number(btn.dataset.removeAtt));
+            removeAttachment(att);
         } else if (btn.dataset.att) {
             const att = data.reports.flatMap((r) => r.attachments).find((a) => a.id === Number(btn.dataset.att));
             download(att);

@@ -851,6 +851,44 @@
             return null;
         },
 
+        async addReportAttachment(reportId, item) {
+            const v = viewer();
+            const r = db.reports.items.find((x) => x.id === reportId);
+            if (!r) fail(404, "Không tìm thấy báo cáo");
+            const p = findProject(r.project_id, v);
+            if (!(v.role === "STUDENT" && p.member_ids.includes(v.id))) fail(403, "Chỉ thành viên nhóm được chỉnh sửa đính kèm");
+            if (r.status !== "SUBMITTED") fail(400, "Chỉ có thể bổ sung đính kèm khi báo cáo đang chờ nhận xét");
+            const id = nextId();
+            let att;
+            if (item.kind === "FILE") {
+                const f = item.file;
+                if (![PDF, DOCX].includes(f.type) && !/\.(pdf|docx)$/i.test(f.name)) fail(422, `"${f.name}" không phải PDF hoặc DOCX`);
+                if (f.size > 20 * 1024 * 1024) fail(422, `"${f.name}" lớn hơn 20 MB`);
+                uploadedFiles.set(id, f);
+                att = { id, kind: "FILE", file_name: f.name, mime_type: f.type || (/\.pdf$/i.test(f.name) ? PDF : DOCX), file_size_bytes: f.size, url: null };
+            } else {
+                if (!/^https?:\/\/\S+$/i.test(item.url || "")) fail(422, "Link phải bắt đầu bằng http:// hoặc https://");
+                att = { id, kind: "LINK", file_name: null, mime_type: null, file_size_bytes: null, url: item.url };
+            }
+            r.attachments.push(att);
+            save();
+            return delay(att);
+        },
+
+        async removeAttachment(attachmentId) {
+            const v = viewer();
+            const r = db.reports.items.find((x) => x.attachments.some((a) => a.id === attachmentId));
+            if (!r) fail(404, "Không tìm thấy đính kèm");
+            const p = findProject(r.project_id, v);
+            if (!(v.role === "STUDENT" && p.member_ids.includes(v.id))) fail(403, "Chỉ thành viên nhóm được gỡ đính kèm");
+            if (r.status !== "SUBMITTED") fail(400, "Không thể xóa đính kèm của báo cáo đã được nhận xét");
+            if (r.attachments.length <= 1) fail(400, "Báo cáo phải giữ lại ít nhất một tệp hoặc liên kết đính kèm");
+            r.attachments = r.attachments.filter((a) => a.id !== attachmentId);
+            uploadedFiles.delete(attachmentId);
+            save();
+            return delay(null);
+        },
+
         /* ---------- Sprint 4: lịch họp ---------- */
         async listRooms() {
             return delay(db.meetings.rooms);
